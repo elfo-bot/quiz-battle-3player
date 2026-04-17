@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Quiz Battle - 3 Player</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      color: white;
+    }
+    h1 { font-size: 2rem; margin-bottom: 20px; text-align: center; }
+    
+    .screen { display: none; width: 100%; max-width: 400px; }
+    .screen.active { display: flex; flex-direction: column; align-items: center; gap: 20px; }
+    
+    input {
+      width: 100%;
+      padding: 15px;
+      font-size: 1.2rem;
+      border: none;
+      border-radius: 12px;
+      text-align: center;
+    }
+    
+    button {
+      width: 100%;
+      padding: 18px;
+      font-size: 1.3rem;
+      border: none;
+      border-radius: 12px;
+      background: #ffd700;
+      color: #333;
+      font-weight: bold;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+    button:active { transform: scale(0.95); }
+    
+    .players-list {
+      width: 100%;
+      background: rgba(255,255,255,0.2);
+      border-radius: 12px;
+      padding: 15px;
+    }
+    .player {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.2);
+    }
+    .player:last-child { border: none; }
+    
+    .waiting-text { font-size: 1.5rem; text-align: center; }
+    
+    .question-box {
+      width: 100%;
+      background: rgba(255,255,255,0.95);
+      border-radius: 16px;
+      padding: 25px;
+      color: #333;
+      text-align: center;
+    }
+    .question { font-size: 1.4rem; margin-bottom: 20px; font-weight: bold; }
+    
+    .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .option {
+      padding: 20px;
+      background: #667eea;
+      color: white;
+      border: none;
+      border-radius: 10px;
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+    .option:active { transform: scale(0.95); }
+    
+    .leaderboard {
+      width: 100%;
+      background: rgba(255,255,255,0.2);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .rank {
+      display: flex;
+      justify-content: space-between;
+      padding: 15px;
+      font-size: 1.3rem;
+      border-bottom: 1px solid rgba(255,255,255,0.2);
+    }
+    .rank:first-child { color: #ffd700; font-weight: bold; }
+    .rank:nth-child(2) { color: #c0c0c0; }
+    .rank:nth-child(3) { color: #cd7f32; }
+    
+    .status { font-size: 1.2rem; text-align: center; }
+    .countdown { font-size: 3rem; font-weight: bold; color: #ffd700; }
+  </style>
+</head>
+<body>
+  <!-- Join Screen -->
+  <div id="join-screen" class="screen active">
+    <h1>🎮 Quiz Battle</h1>
+    <p>3 Players - First to Answer Wins!</p>
+    <input type="text" id="player-name" placeholder="Your name" maxlength="12">
+    <button onclick="joinGame()">Join Game</button>
+  </div>
+  
+  <!-- Waiting Screen -->
+  <div id="waiting-screen" class="screen">
+    <h1>Waiting for Players...</h1>
+    <div class="players-list" id="players-list"></div>
+    <p class="waiting-text" id="player-count">0/3 players</p>
+  </div>
+  
+  <!-- Game Screen -->
+  <div id="game-screen" class="screen">
+    <div class="question-box">
+      <p class="question" id="question-text">Question here</p>
+      <div class="options" id="options"></div>
+    </div>
+    <p class="status" id="game-status">Your turn!</p>
+  </div>
+  
+  <!-- Result Screen -->
+  <div id="result-screen" class="screen">
+    <h1>Game Over!</h1>
+    <div class="leaderboard" id="leaderboard"></div>
+    <button onclick="location.reload()">Play Again</button>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let myName = '';
+    let isMyTurn = false;
+    
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+    
+    function joinGame() {
+      const name = document.getElementById('player-name').value.trim() || 'Player';
+      myName = name;
+      socket.emit('join', name);
+      showScreen('waiting-screen');
+    }
+    
+    socket.on('players', (players) => {
+      const list = document.getElementById('players-list');
+      list.innerHTML = players.map(p => 
+        `<div class="player"><span>${p.name}</span><span>${p.score || 0} pts</span></div>`
+      ).join('');
+      document.getElementById('player-count').textContent = `${players.length}/3 players`;
+    });
+    
+    socket.on('full', (msg) => {
+      alert(msg);
+      showScreen('join-screen');
+    });
+    
+    socket.on('question', (data) => {
+      showScreen('game-screen');
+      document.getElementById('question-text').textContent = data.q;
+      const opts = document.getElementById('options');
+      opts.innerHTML = data.options.map(o => 
+        `<button class="option" onclick="sendAnswer('${o}')">${o}</button>`
+      ).join('');
+    });
+    
+    socket.on('answered', (data) => {
+      const status = document.getElementById('game-status');
+      if (data.correct) {
+        status.textContent = '✅ Correct! +10 points';
+        status.style.color = '#4ade80';
+      } else {
+        status.textContent = '❌ Wrong!';
+        status.style.color = '#f87171';
+      }
+      setTimeout(() => status.textContent = 'Wait for others...', 1500);
+    });
+    
+    socket.on('gameover', (leaderboard) => {
+      showScreen('result-screen');
+      document.getElementById('leaderboard').innerHTML = leaderboard.map(l => 
+        `<div class="rank"><span>🏆 ${l.rank}. ${l.player}</span><span>${l.score} pts</span></div>`
+      ).join('');
+    });
+    
+    function sendAnswer(answer) {
+      socket.emit('answer', answer);
+    }
+  </script>
+</body>
+</html>
